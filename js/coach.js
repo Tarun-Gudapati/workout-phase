@@ -84,7 +84,7 @@ const Coach = (() => {
     const shown = showAll ? recent : recent.slice(0, 10);
     const checks = checkins.slice().reverse();
     const week = a.settings && a.settings.week;
-    const weekText = week ? Store.DAYS.map((k) => `${DAY_NAMES[k].slice(0, 3)} ${PROGRAM.order.includes(week[k]) ? PROGRAM.days[week[k]].name : "Rest"}`).join(" · ") : "";
+    const weekText = week ? Store.DAYS.map((k) => `${DAY_NAMES[k].slice(0, 3)} ${PROGRAM.days[week[k]] ? PROGRAM.days[week[k]].name : "Rest"}`).join(" · ") : "";
     return `${title(a.display_name || "Athlete")}
       <p class="mono muted">${sessions.length} workouts logged · read only · <a class="link" href="#/coach">All clients</a></p>
       ${label("This week", "vs last week")}

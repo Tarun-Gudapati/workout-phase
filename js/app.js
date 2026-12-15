@@ -174,10 +174,26 @@ function trainHero(plan, lastOf) {
   const meta = `<div class="meta"><span>Today · ${DAY_NAMES[t.key]}</span><span>${fmtDate(new Date())}</span></div>`;
   if (!d) {
     const note = restNote(t.key);
+    const extra = plan.trainedToday;
+    if (extra.length) {
+      const last = extra[extra.length - 1];
+      const st = extra.reduce((a, s) => {
+        const x = Logic.sessionStats(s);
+        return { sets: a.sets + x.sets, volume: a.volume + x.volume };
+      }, { sets: 0, volume: 0 });
+      return `<section class="hero cleared">
+        ${meta}
+        <h1>${esc(extra.map((s) => PROGRAM.days[s.dayId].name).join(" + "))} <span class="check">✓</span></h1>
+        <p class="lede">Done on a rest day · ${st.sets} sets · ${fmtInt(st.volume)} kg · ${tomorrowText(plan.tomorrow)}</p>
+        <a class="cta ghost" href="#/summary/${last.id}">See summary</a>
+      </section>`;
+    }
+    const nx = !draft && plan.next && PROGRAM.days[plan.next.dayId];
     return `<section class="hero rest-day">
       ${meta}
       <h1>Rest day</h1>
       <p class="lede">${note ? esc(note) + " · " : ""}${tomorrowText(plan.tomorrow)}</p>
+      ${nx ? `<button class="cta ghost" data-start="${plan.next.dayId}">Train anyway: ${esc(nx.name)} (${DAY_NAMES[plan.next.key].slice(0, 3)})</button>` : ""}
     </section>`;
   }
   if (plan.doneToday) {
@@ -185,12 +201,12 @@ function trainHero(plan, lastOf) {
     return `<section class="hero cleared">
       ${meta}
       <h1>${esc(d.name)} <span class="check">✓</span></h1>
-      <p class="lede">${st.sets} sets · ${fmtInt(st.volume)} kg · ${tomorrowText(plan.tomorrow)}</p>
+      <p class="lede">${plan.doneEarly ? `Done early on ${fmtDate(plan.doneToday.date)} · ` : ""}${st.sets} sets · ${fmtInt(st.volume)} kg · ${tomorrowText(plan.tomorrow)}</p>
       <a class="cta ghost" href="#/summary/${plan.doneToday.id}">See summary</a>
     </section>`;
   }
   const last = lastOf(t.dayId);
-  const live = draft && draft.dayId === t.dayId && !draft.editingId;
+  const live = draft && draft.dayId === t.dayId && !draft.editingId && !staleDraft(draft);
   return `<section class="hero">
     ${meta}
     <h1>${esc(d.name)}</h1>
@@ -231,13 +247,15 @@ function renderTrain() {
   const pending = t.dayId && !plan.doneToday ? t.dayId : null;
   const lastOf = (id) => [...fin].reverse().find((s) => s.dayId === id);
   const backupDue = !Store.account && fin.length >= 3 && (!db.settings.lastBackup || daysAgo(db.settings.lastBackup) >= 14);
-  const liveOther = db.draft && (db.draft.editingId || db.draft.dayId !== pending);
+  const stale = staleDraft(db.draft);
+  const liveOther = db.draft && (db.draft.editingId || stale || db.draft.dayId !== pending);
 
   app.innerHTML = `
-    ${liveOther ? `<section class="panel accent">
-      <div class="eyebrow">${db.draft.editingId ? "Editing a saved workout" : `In progress · started ${fmtTime(db.draft.date)}`}</div>
+    ${liveOther ? `<section class="panel ${stale ? "warn" : "accent"}">
+      <div class="eyebrow${stale ? " warn-text" : ""}">${db.draft.editingId ? "Editing a saved workout" : stale ? `Not saved · started ${fmtDate(db.draft.date)}, ${fmtTime(db.draft.date)}` : `In progress · started ${fmtTime(db.draft.date)}`}</div>
       <h3>${esc(PROGRAM.days[db.draft.dayId].name)}</h3>
-      <div class="row"><a class="btn acc" href="#/log">Continue</a><button class="btn" data-act="discard">${db.draft.editingId ? "Cancel edit" : "Discard"}</button></div>
+      ${stale ? `<p class="small muted">${plural(logProgress(db.draft).done, "set")} logged. It isn't in your history until you save it.</p>` : ""}
+      <div class="row">${stale ? `<button class="btn acc" data-act="finish">Save it</button><a class="btn" href="#/log">Open</a>` : `<a class="btn acc" href="#/log">Continue</a>`}<button class="btn" data-act="discard">${db.draft.editingId ? "Cancel edit" : "Discard"}</button></div>
     </section>` : ""}
     ${backupDue ? `<section class="panel warn"><b>Back up your log.</b> <a class="link" href="#/history">Export</a></section>` : ""}
 
@@ -247,7 +265,7 @@ function renderTrain() {
 
     ${label("Workouts")}
     <ol class="daylist">
-      ${PROGRAM.order.map((id) => {
+      ${Store.planOrder().map((id) => {
         const d = PROGRAM.days[id], l = lastOf(id);
         return `<li><button class="dayrow${id === pending ? " next" : ""}" data-start="${id}">
           <span class="name">${esc(d.name)}</span>${ARROW}
@@ -537,6 +555,12 @@ function tickSet(i, k) {
   rerender();
 }
 
+/* A draft untouched for 3 hours was left open by mistake. Saving it ends it at its last set, so the
+   duration and the day are right. */
+const STALE_MS = 3 * 3600e3;
+const lastActivity = (d) => Math.max(d.lastAt || 0, d.restAt || 0, new Date(d.date).getTime());
+const staleDraft = (d) => !!d && !d.editingId && Date.now() - lastActivity(d) > STALE_MS;
+
 async function finishWorkout() {
   const db = Store.db;
   const d = db.draft;
@@ -552,7 +576,7 @@ async function finishWorkout() {
     id: d.editingId || d.id,
     dayId: d.dayId,
     date: d.date,
-    finishedAt: d.editingId ? d.finishedAt : new Date().toISOString(),
+    finishedAt: d.editingId ? d.finishedAt : new Date(staleDraft(d) ? lastActivity(d) : Date.now()).toISOString(),
     notes: d.notes || "",
     entries: d.entries.map((e) => ({
       slotId: e.slotId,
@@ -1054,12 +1078,36 @@ function weekEditor() {
       const id = s.week[k];
       return `<div class="wk-row${k === tk ? " today" : ""}${id ? "" : " off"}">
         <label class="wk-day" for="wk-${k}"><b>${DAY_NAMES[k]}</b></label>
-        <select id="wk-${k}" data-week="${k}">${PROGRAM.order.map((o) => `<option value="${o}" ${o === id ? "selected" : ""}>${esc(PROGRAM.days[o].name)}</option>`).join("")}<option value="" ${id ? "" : "selected"}>Rest</option></select>
+        <select id="wk-${k}" data-week="${k}">${[...Store.planOrder(), ...(id && !Store.planOrder().includes(id) ? [id] : [])].map((o) => `<option value="${o}" ${o === id ? "selected" : ""}>${esc(PROGRAM.days[o].name)}</option>`).join("")}<option value="" ${id ? "" : "selected"}>Rest</option></select>
         ${id ? "" : `<input class="wk-info" data-restlabel="${k}" value="${esc(s.restLabels[k] || "")}" placeholder="Rest note (optional)" aria-label="${DAY_NAMES[k]} rest note" maxlength="40">`}
       </div>`;
     }).join("")}
     <p class="small muted" style="padding:6px 0 10px">${train} training · ${7 - train} rest</p>
   </section>`;
+}
+
+function planPicker() {
+  const cur = Store.db.settings.plan;
+  return `<section class="panel">
+    ${Object.entries(PROGRAM.plans).map(([k, p]) => `<button class="opt plan-opt${k === cur ? " on" : ""}" data-plan="${k}" aria-pressed="${k === cur}">
+      <span><b>${esc(p.name)}</b>${k === cur ? ` <span class="small muted">· current</span>` : ""}<br><span class="small muted">${esc(p.text)}</span></span>
+    </button>`).join("")}
+  </section>`;
+}
+
+async function choosePlan(key) {
+  const s = Store.db.settings;
+  const p = PROGRAM.plans[key];
+  if (!p || key === s.plan) return;
+  const days = p.week.map(([d, w]) => `${d} ${w}`).join(" · ");
+  if (!(await UI.ask({ title: `Switch to ${p.name}?`, text: `Your week becomes: ${days}. You can change any day after. Your history and exercise swaps stay.`, ok: "Switch" }))) return;
+  const def = Store.exampleWeek(key);
+  s.plan = key;
+  s.week = def.week;
+  s.restLabels = { ...def.restLabels, ...s.restLabels };
+  Object.keys(s.restLabels).forEach((k) => s.week[k] && delete s.restLabels[k]);
+  Store.save();
+  rerender();
 }
 
 function feedbackPrefs() {
@@ -1079,10 +1127,12 @@ function renderPlan(tab) {
   if (tab === "training") {
     app.innerHTML = `
       <h1 class="page-title">Plan</h1>${sub}
+      ${label("Split")}
+      ${planPicker()}
       ${label("My week")}
       ${weekEditor()}
       ${label("Workouts", "tap to see exercises")}
-      ${PROGRAM.order.map((id) => {
+      ${Store.planOrder().map((id) => {
         const d = PROGRAM.days[id];
         return `<section class="panel"><details class="more"><summary><span>${esc(d.name)} <span class="small muted">· ${esc(d.focus)}</span></span></summary>
           ${d.slots.map((sl, k) => {
@@ -1144,6 +1194,7 @@ app.addEventListener("input", (ev) => {
   if (t.dataset.f && d) {
     const s = d.entries[+t.dataset.i].sets[+t.dataset.k];
     s[t.dataset.f] = t.value;
+    d.lastAt = Date.now();
     Store.save();
     updateLogProgress();
   }
@@ -1188,6 +1239,7 @@ app.addEventListener("click", (ev) => {
   if (!b) return;
   const ds = b.dataset;
   if (ds.start) return startWorkout(ds.start);
+  if (ds.plan) return choosePlan(ds.plan);
   if (ds.goto !== undefined) return goTo(+ds.goto);
   if (ds.nav && Store.db.draft) return goTo(logIndex(Store.db.draft) + (ds.nav === "next" ? 1 : -1));
   if (ds.howto !== undefined) return openHowto(+ds.howto);

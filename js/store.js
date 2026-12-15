@@ -10,10 +10,11 @@ const Store = (() => {
   const cloud = !!(cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase);
   const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
-  /* settings.week maps each weekday to a PROGRAM day id, or null for rest. restLabels holds optional rest-day notes. */
-  function exampleWeek() {
+  /* settings.plan is a PROGRAM.plans key. settings.week maps each weekday to a PROGRAM day id, or null for rest.
+     restLabels holds optional rest-day notes. */
+  function exampleWeek(plan = "five") {
     const week = {}, restLabels = {};
-    PROGRAM.exampleWeek.forEach(([d, w]) => {
+    PROGRAM.plans[plan].week.forEach(([d, w]) => {
       const k = d.toLowerCase().slice(0, 3);
       const id = Object.keys(PROGRAM.days).find((x) => PROGRAM.days[x].name === w);
       week[k] = id || null;
@@ -26,10 +27,11 @@ const Store = (() => {
   function normSettings(s) {
     const src = s && typeof s === "object" ? s : {};
     const out = { ...empty().settings, ...src };
-    const def = exampleWeek();
+    out.plan = PROGRAM.plans[src.plan] ? src.plan : "five";
+    const def = exampleWeek(out.plan);
     const w = src.week && typeof src.week === "object" ? src.week : null;
     const l = src.restLabels && typeof src.restLabels === "object" ? src.restLabels : w ? {} : def.restLabels;
-    out.week = Object.fromEntries(DAYS.map((k) => [k, w ? (PROGRAM.order.includes(w[k]) ? w[k] : null) : def.week[k]]));
+    out.week = Object.fromEntries(DAYS.map((k) => [k, w ? (PROGRAM.days[w[k]] ? w[k] : null) : def.week[k]]));
     out.restLabels = Object.fromEntries(DAYS.filter((k) => typeof l[k] === "string" && l[k]).map((k) => [k, l[k]]));
     return out;
   }
@@ -40,7 +42,7 @@ const Store = (() => {
     checkins: [],
     draft: null,
     swaps: {},
-    settings: { kcal: DIET.kcalStart, lastBackup: null, vibrate: true, sound: false, ...exampleWeek() },
+    settings: { kcal: DIET.kcalStart, lastBackup: null, vibrate: true, sound: false, plan: "five", ...exampleWeek() },
   });
 
   const emptyMeta = () => ({
@@ -392,7 +394,8 @@ const Store = (() => {
   return {
     get db() { return db; },
     get account() { return account; },
-    cloud, DAYS,
+    cloud, DAYS, exampleWeek,
+    planOrder: () => PROGRAM.plans[db.settings.plan].order,
     save, uid, finishedSessions, exportJson, importJson, reset,
     useAccount, forget, localData, adoptLocal, flag,
     pendingCount, pending, markPushed, markStatePushed, applyRemote, applyRemoteState, cursor, setCursor, onSave,

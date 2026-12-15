@@ -146,9 +146,22 @@ const EXERCISES = {
     cues: ["Pad on the lower thighs.", "Full stretch at the bottom with a pause.", "Rise as high as you can."] },
 };
 
-/* reps: [low, high]. rir: target reps in reserve. */
+/* reps: [low, high]. rir: target reps in reserve. A slot id keeps the same exercise in every day it appears,
+   so an exercise swap carries over between the 5-day and 4-day plans. `counts`: other days that clear this
+   one in the weekly plan (for a week where the plan was switched midway). */
 const PROGRAM = {
-  order: ["upper", "lower", "push", "pull", "legs"],
+  plans: {
+    five: {
+      name: "5 days", text: "Upper, Lower, Push, Pull, Legs. Shorter sessions, 13-16 hard sets each.",
+      order: ["upper", "lower", "push", "pull", "legs"],
+      week: [["Mon", "Upper"], ["Tue", "Lower"], ["Wed", "Rest / badminton"], ["Thu", "Push"], ["Fri", "Pull"], ["Sat", "Legs"], ["Sun", "Rest"]],
+    },
+    four: {
+      name: "4 days", text: "Upper A, Lower, Upper B, Legs. Nearly the same weekly sets (67 vs 68) in 4 longer, harder sessions: the upper days have 21 hard sets each.",
+      order: ["upperA", "lower", "upperB", "legs"],
+      week: [["Mon", "Upper A"], ["Tue", "Lower"], ["Wed", "Rest / badminton"], ["Thu", "Upper B"], ["Fri", "Legs"], ["Sat", "Rest"], ["Sun", "Rest"]],
+    },
+  },
   days: {
     upper: { name: "Upper", focus: "Chest, back, delts, arms", slots: [
       { id: "u1", ex: "mcp", sets: 3, reps: [6, 10], rir: "1-2" },
@@ -185,11 +198,27 @@ const PROGRAM = {
       { id: "g3", ex: "slc", sets: 3, reps: [10, 12], rir: "0-1" },
       { id: "g4", ex: "sca", sets: 3, reps: [12, 15], rir: "0-1" },
     ]},
+    upperA: { name: "Upper A", focus: "Chest, back, delts, arms · heavier", counts: ["upper"], slots: [
+      { id: "u1", ex: "mcp", sets: 3, reps: [6, 10], rir: "1-2" },
+      { id: "u2", ex: "tbr", sets: 3, reps: [8, 12], rir: "1-2" },
+      { id: "u3", ex: "kpd", sets: 3, reps: [10, 12], rir: "1-2" },
+      { id: "p3", ex: "msp", sets: 2, reps: [8, 10], rir: "1-2" },
+      { id: "u4", ex: "clr", sets: 3, reps: [12, 15], rir: "0-1" },
+      { id: "q3", ex: "rcc", sets: 3, reps: [12, 15], rir: "0-1" },
+      { id: "u5", ex: "bay", sets: 2, reps: [10, 12], rir: "0-1" },
+      { id: "u6", ex: "oht", sets: 2, reps: [10, 12], rir: "0-1" },
+    ]},
+    upperB: { name: "Upper B", focus: "Chest, lats, upper back, delts, arms", slots: [
+      { id: "p1", ex: "idp", sets: 3, reps: [8, 10], rir: "1-2" },
+      { id: "q1", ex: "npd", sets: 3, reps: [8, 12], rir: "1-2" },
+      { id: "q2", ex: "mdr", sets: 3, reps: [8, 12], rir: "1-2" },
+      { id: "p2", ex: "ccf", sets: 3, reps: [10, 15], rir: "0-1" },
+      { id: "p4", ex: "clr", sets: 3, reps: [12, 15], rir: "0-1" },
+      { id: "q4", ex: "dpc", sets: 2, reps: [10, 12], rir: "0-1" },
+      { id: "q5", ex: "phc", sets: 2, reps: [10, 12], rir: "0-1" },
+      { id: "p5", ex: "skc", sets: 2, reps: [8, 12], rir: "1" },
+    ]},
   },
-  exampleWeek: [
-    ["Mon", "Upper"], ["Tue", "Lower"], ["Wed", "Rest / badminton"], ["Thu", "Push"],
-    ["Fri", "Pull"], ["Sat", "Legs"], ["Sun", "Rest"],
-  ],
 };
 
 const MUSCLES = ["chest", "lats", "upper back", "side delts", "rear delts", "front delts", "biceps", "triceps", "quads", "hamstrings", "calves"];

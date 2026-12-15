@@ -135,7 +135,9 @@ const Logic = (() => {
   /* Same integer for the same local calendar date on every device, whatever the time zone. */
 
   /* This week (from Monday) against settings.week. A finished session clears a scheduled day if it is the
-     same workout, done that day or later this week (a make-up). Today claims a session done today first. */
+     same workout, done that day or later this week (a make-up). Today claims a session done today first,
+     then one done earlier this week that no earlier day claimed (done ahead, e.g. on a rest day).
+     `next` is the next scheduled workout after today, for training on a rest day. */
   function weekPlan(week, list = Store.finishedSessions(), now = new Date()) {
     const today = new Date(now);
     today.setHours(0, 0, 0, 0);
@@ -148,17 +150,32 @@ const Logic = (() => {
     const cur = slots[slots.length - 1];
     const pool = list.map((s) => ({ s, day: ymd(new Date(s.date)) })).filter((p) => p.day >= slots[0].date && p.day <= cur.date);
     const used = new Set();
+    const counts = (dayId, id) => dayId === id || (PROGRAM.days[id] && (PROGRAM.days[id].counts || []).includes(dayId));
+    const free = (p, slot) => !used.has(p.s.id) && counts(p.s.dayId, slot.dayId);
     const claim = (slot, exact) => {
-      const hit = pool.find((p) => !used.has(p.s.id) && p.s.dayId === slot.dayId && (exact ? p.day === slot.date : p.day >= slot.date));
+      const hit = pool.find((p) => free(p, slot) && (exact ? p.day === slot.date : p.day >= slot.date))
+        || (exact ? null : pool.find((p) => free(p, slot)));
       if (hit) used.add(hit.s.id);
       return hit ? hit.s : null;
     };
-    const doneToday = cur.dayId ? claim(cur, true) : null;
+    let doneToday = cur.dayId ? claim(cur, true) : null;
     const missed = slots.slice(0, -1).filter((sl) => sl.dayId && !claim(sl, false));
+    const early = cur.dayId && !doneToday ? pool.find((p) => free(p, cur)) : null;
+    if (early) {
+      used.add(early.s.id);
+      doneToday = early.s;
+    }
     const t = new Date(today);
     t.setDate(t.getDate() + 1);
+    let next = null;
+    for (let k = 1; k <= 6 && !next; k++) {
+      const d = new Date(today);
+      d.setDate(d.getDate() + k);
+      const id = week[dayKey(d)];
+      if (id && !pool.some((p) => free(p, { dayId: id }))) next = { key: dayKey(d), dayId: id };
+    }
     return {
-      today: cur, doneToday, missed,
+      today: cur, doneToday, doneEarly: !!early, missed, next,
       trainedToday: pool.filter((p) => p.day === cur.date).map((p) => p.s),
       tomorrow: { key: dayKey(t), dayId: week[dayKey(t)] || null },
     };
