@@ -113,7 +113,7 @@ function animateIn() {}
 
 const VIEWS = () => ({
   train: renderTrain, log: renderLog, summary: renderSummary, history: renderHistory, progress: renderProgress, body: renderBody, plan: renderPlan, ranks: renderRanks, levels: renderRanks,
-  account: Account.render, coach: Coach.render,
+  account: Account.render, coach: Coach.render, ask: Ask.render,
 });
 
 const currentView = () => (location.hash.replace(/^#\/?/, "") || "train").split("/")[0];
@@ -142,7 +142,8 @@ let topHtml = null;
 function renderTopRight(view) {
   document.querySelector('.tabs a[data-tab="coach"]').classList.toggle("hidden", !Sync.isCoach);
   const d = Store.db.draft;
-  const html = (d && view !== "log" ? `<a class="pill live" href="#/log">${esc(PROGRAM.days[d.dayId].name)} live</a>` : "") + Account.pill();
+  const html = (d && view !== "log" ? `<a class="pill live" href="#/log">${esc(PROGRAM.days[d.dayId].name)} live</a>` : "")
+    + (Sync.enabled && view !== "ask" && view !== "log" ? `<a class="pill" href="#/ask">Ask</a>` : "") + Account.pill();
   if (html !== topHtml) document.getElementById("top-right").innerHTML = topHtml = html;
 }
 
@@ -160,6 +161,16 @@ function weekStats() {
 }
 
 const restNote = (key) => Store.db.settings.restLabels[key] || "";
+
+/* Bodyweight for the strength standards: the latest check-in weight, else the one typed on Stats. */
+function bodyweight() {
+  const c = [...Store.db.checkins].filter((x) => num(x.weight) > 0).sort((a, b) => b.week.localeCompare(a.week))[0];
+  return c ? num(c.weight) : num(Store.db.settings.bodyweight);
+}
+
+const daySlots = (dayId) => PROGRAM.days[dayId].slots.map((sl) => ({ slotId: sl.id, exId: Store.db.swaps[sl.id] || sl.ex, sets: sl.sets, reps: sl.reps }));
+const dayMinutes = (dayId) => Logic.plannedMinutes(daySlots(dayId));
+const elapsedMin = (d) => Math.max(0, Math.round((Date.now() - new Date(d.date)) / 60000));
 const ARROW = `<span class="go" aria-hidden="true">›</span>`;
 
 function tomorrowText(t) {
@@ -210,7 +221,7 @@ function trainHero(plan, lastOf) {
   return `<section class="hero">
     ${meta}
     <h1>${esc(d.name)}</h1>
-    <p class="lede">${d.slots.length} exercises · ${last ? "last " + agoText(last.date) : "first time"}</p>
+    <p class="lede">${d.slots.length} exercises · ~${dayMinutes(t.dayId)} min · ${last ? "last " + agoText(last.date) : "first time"}</p>
     ${live
       ? `<a class="cta" href="#/log">Continue workout</a>`
       : `<button class="cta" data-start="${t.dayId}">Start workout</button>`}
@@ -269,7 +280,7 @@ function renderTrain() {
         const d = PROGRAM.days[id], l = lastOf(id);
         return `<li><button class="dayrow${id === pending ? " next" : ""}" data-start="${id}">
           <span class="name">${esc(d.name)}</span>${ARROW}
-          <span class="info">${esc(d.focus)}${l ? " · " + agoText(l.date) : ""}</span>
+          <span class="info">${esc(d.focus)} · ~${dayMinutes(id)} min${l ? " · " + agoText(l.date) : ""}</span>
         </button></li>`;
       }).join("")}
     </ol>
@@ -389,6 +400,9 @@ function logPos(d) {
   return d.entries.map((e, i) => dot(i, two(i + 1), `Exercise ${i + 1}: ${EXERCISES[e.exId].name}`, entryDone(e))).join("") + dot(n, "✓", "Review and finish", false);
 }
 
+const draftPlanMin = (d) => Logic.plannedMinutes(d.entries.map((e) => ({ exId: e.exId, sets: e.sets.length })));
+const logTime = (d) => `${elapsedMin(d)} / ~${draftPlanMin(d)} min`;
+
 function renderLog() {
   const d = Store.db.draft;
   if (!d) {
@@ -400,7 +414,7 @@ function renderLog() {
   app.innerHTML = `
     <div class="log-head">
       <div class="row1"><h1>${esc(day.name)}${d.editingId ? ` <span class="muted">· edit</span>` : ""}</h1>
-        <span class="r"><span class="step" id="log-step">${stepText(d)}</span><br><span class="mono" id="log-count">${p.done}/${p.total} sets</span></span></div>
+        <span class="r"><span class="step" id="log-step">${stepText(d)}</span><br><span class="mono" id="log-count">${p.done}/${p.total} sets</span>${d.editingId ? "" : `<br><span class="mono" id="log-time">${logTime(d)}</span>`}</span></div>
       <div class="bar"><i id="log-bar" style="width:${p.pct}%"></i></div>
       <div class="dots" id="log-pos">${logPos(d)}</div>
     </div>
@@ -449,6 +463,17 @@ function logNav(i, n) {
   </div>`;
 }
 
+/* "For your bodyweight" line: the level your best set reaches and the weight that would reach the next one. */
+function strengthLine(exId, reps) {
+  const bw = bodyweight();
+  const r = bw && Logic.strengthLevel(exId, bw);
+  if (!r) return "";
+  const goal = r.next || { name: STANDARDS.levels[r.at], kg: r.levels[r.at] };
+  const lift = `${fmtInt(Logic.workingKg(goal.kg, reps[0]))} kg × ${reps[0]}`;
+  return `<div class="lvl small"><span class="mono">At ${fmtKg(bw)} kg bodyweight</span>
+    ${r.e1 ? `<b>${esc(r.name)}</b> · best 1RM ${fmtInt(r.e1)} kg. ` : ""}${r.next ? `${esc(goal.name)} = ${fmtInt(goal.kg)} kg 1RM, about ${lift}.` : "Top level reached."}</div>`;
+}
+
 function exerciseScreen(d, e, i) {
   const ex = EXERCISES[e.exId];
   const prev = Logic.previousEntry(e.exId, d.editingId ? d.date : null, d.editingId);
@@ -467,6 +492,7 @@ function exerciseScreen(d, e, i) {
         : `<div class="t-main">First time</div><div class="t-last">Pick a weight for ${e.target.reps[0]}-${e.target.reps[1]} reps.</div>`}
     </div>
     ${note ? `<div class="prev-note"><span class="mono">Your note last time</span>${esc(note.text)}</div>` : ""}
+    ${strengthLine(e.exId, e.target.reps)}
     <div class="ex-actions">
       <button class="link" data-howto="${i}">How to</button>
       <button class="link" data-swap="${i}">Swap</button>
@@ -649,6 +675,11 @@ function closeModal() {
 function updateRest() {
   const d = Store.db.draft;
   const onLog = location.hash.startsWith("#/log");
+  const lt = document.getElementById("log-time");
+  if (lt && d && !d.editingId) {
+    lt.textContent = logTime(d);
+    lt.classList.toggle("warn-text", elapsedMin(d) > draftPlanMin(d));
+  }
   const secs = d && d.restAt ? Math.floor((Date.now() - d.restAt) / 1000) : 0;
   const show = !!(d && d.restAt && onLog && secs <= 600);
   document.body.classList.toggle("resting", show);
@@ -669,8 +700,7 @@ function updateRest() {
 }
 
 /* Big compound lifts get 3 minutes, smaller lifts 90 seconds. */
-const COMPOUND = ["chest-press", "shoulder-press", "row", "lat", "squat", "single-leg", "hinge"];
-const restSeconds = (exId) => (COMPOUND.includes(EXERCISES[exId].group) ? 180 : 90);
+const restSeconds = Logic.restSeconds;
 let restCued = null;
 setInterval(updateRest, 1000);
 
@@ -751,7 +781,8 @@ function renderSummary(id) {
   skipped.forEach((r) => tips.push(`Skipped ${r.ex.name}. Do it earlier next time or swap it.`));
   const allRir = s.entries.flatMap((e) => e.sets).filter((x) => x.rir !== "" && x.rir != null);
   if (allRir.length >= 4 && allRir.filter((x) => num(x.rir) >= 3).length / allRir.length > 0.5) tips.push("Most sets had 3+ reps left. Push closer to failure.");
-  if (st.minutes > 100) tips.push(`${st.minutes} min session. Keep rests to 2-3 min on big lifts.`);
+  const planMin = Logic.plannedMinutes(s.entries.map((e) => ({ exId: e.exId, sets: e.target ? e.target.sets : e.sets.length })));
+  if (st.minutes > planMin * 1.25) tips.push(`${st.minutes} min against ~${planMin} planned. Rest 3 min on big lifts and 90 s on small ones, then start the next set.`);
 
   const rankUp = rankUpFor(s);
   const fact = workoutFact(s.id);
@@ -762,7 +793,7 @@ function renderSummary(id) {
       ${ring(comparable ? (up / comparable) * 100 : 100, comparable ? `<b>${up}/${comparable}</b><span>better</span>` : `<b>✓</b>`, { tone: "lime" })}
       <h1>Workout complete</h1>
       <p class="headline">${esc(headline)}${prs ? ` <b class="gold-text">${plural(prs, "new PR")}</b>` : ""}</p>
-      <p class="mono" style="margin-top:6px">${esc(day.name)} · ${fmtDate(s.date)}${st.minutes ? ` · ${st.minutes} min` : ""}</p>
+      <p class="mono" style="margin-top:6px">${esc(day.name)} · ${fmtDate(s.date)}${st.minutes ? ` · ${st.minutes} min (plan ~${planMin})` : ""}</p>
     </section>
     ${rankUp ? `<section class="panel rankup" role="status">
       <div class="badge r-${rankUp.cur.letter}">${rankUp.cur.letter}</div>
@@ -908,6 +939,32 @@ function lineChart(points, unit) {
   </svg>`;
 }
 
+function strengthPanel() {
+  const bw = bodyweight();
+  const fromCheckin = Store.db.checkins.some((c) => num(c.weight) > 0);
+  const input = fromCheckin
+    ? `<p class="small muted">Bodyweight <b>${fmtKg(bw)} kg</b>, from your latest check-in.</p>`
+    : `<label class="bw-row small">Bodyweight <input type="number" inputmode="decimal" step="0.1" min="30" max="250" data-bw value="${bw || ""}" placeholder="kg"> kg</label>`;
+  if (!bw) return `<section class="panel">${input}<p class="small muted">Enter your bodyweight to see where each lift stands.</p></section>`;
+  const seen = new Set();
+  const rows = Store.planOrder().flatMap((id) => daySlots(id)).filter((s) => STANDARDS.ex[s.exId] && !seen.has(s.exId) && seen.add(s.exId));
+  return `<section class="panel">
+    ${input}
+    <table class="mini strength"><thead><tr><th>Exercise</th><th>Level</th><th class="r">Next level</th></tr></thead><tbody>
+      ${rows.map((s) => {
+        const r = Logic.strengthLevel(s.exId, bw);
+        const ex = EXERCISES[s.exId];
+        const next = r.next
+          ? `${fmtInt(r.next.kg)} kg 1RM<br><span class="muted">≈ ${fmtInt(Logic.workingKg(r.next.kg, s.reps[0]))} × ${s.reps[0]}${ex.perSide ? " /side" : ""}</span>`
+          : "Top";
+        return `<tr><td class="small"><b>${esc(ex.name)}</b><br><span class="muted">${r.e1 ? `best 1RM ${fmtInt(r.e1)}` : "not logged"}</span></td>
+          <td class="small lv-${r.at + 1}">${r.e1 ? esc(r.name) : "–"}</td><td class="r small">${next}</td></tr>`;
+      }).join("")}
+    </tbody></table>
+    <p class="small muted">Levels from <a class="link" href="https://strengthlevel.com/strength-standards" target="_blank" rel="noopener">Strength Level</a>: Intermediate is stronger than half of lifters who log there. Machines differ between gyms, so treat machine numbers as a rough guide. 1RM = kg × (1 + reps/30) from your best set.</p>
+  </section>`;
+}
+
 function renderProgress(arg) {
   const fin = Store.finishedSessions();
   if (!fin.length) {
@@ -956,6 +1013,9 @@ function renderProgress(arg) {
       ${bw ? "" : `<p class="small muted">1RM = kg × (1 + reps/30), from your best set.</p>`}
       </details>
     </section>
+
+    ${label("Strength for your bodyweight", "men's standards")}
+    ${strengthPanel()}
 
     <section class="panel"><details class="more"><summary>Week by week</summary>
       <table class="mini"><thead><tr><th>Week of</th><th class="r">Workouts</th><th class="r">Sets</th><th class="r">Volume</th><th class="r">Δ</th></tr></thead><tbody>
@@ -1134,7 +1194,7 @@ function renderPlan(tab) {
       ${label("Workouts", "tap to see exercises")}
       ${Store.planOrder().map((id) => {
         const d = PROGRAM.days[id];
-        return `<section class="panel"><details class="more"><summary><span>${esc(d.name)} <span class="small muted">· ${esc(d.focus)}</span></span></summary>
+        return `<section class="panel"><details class="more"><summary><span>${esc(d.name)} <span class="small muted">· ${esc(d.focus)} · ~${dayMinutes(id)} min</span></span></summary>
           ${d.slots.map((sl, k) => {
             const ex = EXERCISES[sl.ex];
             const key = `${id}-${k}`;
@@ -1213,6 +1273,13 @@ app.addEventListener("change", (ev) => {
     if (t.dataset.pref === "vibrate" && t.checked) Device.cue("set");
     return;
   }
+  if (t.dataset.bw !== undefined) {
+    const v = num(t.value);
+    Store.db.settings.bodyweight = v >= 30 && v <= 250 ? v : null;
+    Store.save();
+    rerender();
+    return;
+  }
   if (t.dataset.week) {
     Store.db.settings.week[t.dataset.week] = t.value || null;
     Store.save();
@@ -1225,6 +1292,10 @@ app.addEventListener("submit", (ev) => {
   if (ev.target.id === "checkin") {
     ev.preventDefault();
     saveCheckin(ev.target);
+  }
+  if (ev.target.id === "ask-form") {
+    ev.preventDefault();
+    Ask.send(document.getElementById("ask-q").value);
   }
 });
 
@@ -1240,6 +1311,7 @@ app.addEventListener("click", (ev) => {
   const ds = b.dataset;
   if (ds.start) return startWorkout(ds.start);
   if (ds.plan) return choosePlan(ds.plan);
+  if (ds.ask) return Ask.send(ds.ask);
   if (ds.goto !== undefined) return goTo(+ds.goto);
   if (ds.nav && Store.db.draft) return goTo(logIndex(Store.db.draft) + (ds.nav === "next" ? 1 : -1));
   if (ds.howto !== undefined) return openHowto(+ds.howto);
@@ -1283,6 +1355,7 @@ app.addEventListener("click", (ev) => {
     case "install": return Device.install();
     case "install-dismiss": return Device.dismissInstall();
     case "finish": return finishWorkout();
+    case "ask-clear": return Ask.clear();
     case "discard": return discardDraft();
     case "export": return exportBackup();
     case "import": return document.getElementById("import-file").click();

@@ -408,6 +408,18 @@ const Sync = (() => {
     return { sessions: sessions.map(toSession).sort(byDate), checkins: checkins.map(toCheckin) };
   }
 
+  /* Ask: the coach-ai Edge Function holds the Claude key and checks the session. Resolves with the reply text. */
+  async function ask(messages, context) {
+    if (!client || !user) throw new Error("Sign in to use Ask.");
+    const { data, error } = await client.functions.invoke("coach-ai", { body: { messages, context } });
+    if (error) {
+      let msg = error.message;
+      try { msg = (await error.context.json()).error || msg; } catch (e) { /* not a JSON error body */ }
+      throw new Error(msg);
+    }
+    return data.reply;
+  }
+
   function status() {
     const pending = Store.pendingCount();
     const signedIn = !!Store.account;
@@ -423,7 +435,7 @@ const Sync = (() => {
     get profile() { return profile; },
     get isCoach() { return !!(profile && profile.role === "coach" && Store.account); },
     signUp, signIn, resendCode, sendReset, setPassword, signOut, saveName, refreshProfile,
-    adoptLocal, declineLocal,
+    adoptLocal, declineLocal, ask,
     joinCoach, myCoaches, unlinkCoach, myAthletes, removeAthlete, athletesOverview, athleteDetail,
   };
 })();

@@ -199,6 +199,52 @@ const Logic = (() => {
 
   const pct = (cur, prev) => (prev > 0 ? (cur - prev) / prev : null);
 
+  const COMPOUND = ["chest-press", "shoulder-press", "row", "lat", "squat", "single-leg", "hinge"];
+  const restSeconds = (exId) => (COMPOUND.includes(EXERCISES[exId].group) ? 180 : 90);
+
+  /* Planned length: ~45 s per set plus the rest timer between sets, ~90 s to set up each exercise, ~2 min of
+     ramp-up sets on each compound lift and a 5-minute general warm-up. `slots` are [{ exId, sets }]. */
+  function plannedMinutes(slots) {
+    const secs = slots.reduce((t, s) => t + 90 + (COMPOUND.includes(EXERCISES[s.exId].group) ? 120 : 0)
+      + s.sets * 45 + Math.max(0, s.sets - 1) * restSeconds(s.exId), 0);
+    return Math.round(5 + secs / 60);
+  }
+
+  /* 1RM for each level at bodyweight `bw`, interpolated between table rows. Null if the exercise has no standards. */
+  function standardsFor(exId, bw) {
+    const rows = STANDARDS.ex[exId];
+    if (!rows || !(bw > 0)) return null;
+    const B = STANDARDS.bw;
+    const x = Math.max(B[0], Math.min(B[B.length - 1], bw));
+    const i = Math.min(B.length - 2, B.findIndex((b, k) => x <= B[k + 1]));
+    const f = (x - B[i]) / (B[i + 1] - B[i]);
+    return rows[i].map((v, k) => v + (rows[i + 1][k] - v) * f);
+  }
+
+  /* Best estimated 1RM for an exercise across `list`, or 0. */
+  function bestE1rm(exId, list = Store.finishedSessions()) {
+    let best = 0;
+    list.forEach((s) => s.entries.forEach((e) => {
+      const b = e.exId === exId && entryStats(e).best;
+      if (b) best = Math.max(best, b.e);
+    }));
+    return best;
+  }
+
+  /* Where a 1RM sits against the standards: `at` is the highest level reached (-1 = below Beginner),
+     `next` the level above it with its 1RM. */
+  function strengthLevel(exId, bw, e1 = bestE1rm(exId)) {
+    const lv = standardsFor(exId, bw);
+    if (!lv) return null;
+    let at = -1;
+    lv.forEach((v, k) => { if (e1 >= v) at = k; });
+    const next = at < lv.length - 1 ? { i: at + 1, name: STANDARDS.levels[at + 1], kg: lv[at + 1] } : null;
+    return { e1, at, name: at >= 0 ? STANDARDS.levels[at] : "Below Beginner", next, levels: lv };
+  }
+
+  /* Weight that matches a 1RM for `reps` reps (inverse of e1rm). */
+  const workingKg = (oneRm, reps) => oneRm / (1 + reps / 30);
+
   /* The page-6 decision table, checked top to bottom on 2 weeks of check-ins. */
   function dietDecision(checkins) {
     const list = [...checkins].sort((a, b) => a.week.localeCompare(b.week));
@@ -238,5 +284,6 @@ const Logic = (() => {
     num, round, fmtKg, e1rm, workSets, entryStats, fmtSet, fmtSets,
     previousEntry, previousSessionOfDay, compareEntry, suggestNext, sessionStats,
     ymd, parseYmd, weekStart, addWeeks, weekTotals, pct, dietDecision, dayKey, weekPlan,
+    restSeconds, plannedMinutes, standardsFor, bestE1rm, strengthLevel, workingKg,
   };
 })();

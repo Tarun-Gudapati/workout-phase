@@ -1,0 +1,30 @@
+name: Deploy Supabase functions
+
+# Copies the Claude key from the GitHub secret into the Supabase project, then deploys the Edge Functions.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/**"
+      - ".github/workflows/deploy-functions.yml"
+  workflow_dispatch:
+
+concurrency: deploy-functions
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: tyiyrugsozgdxebhwbme
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Set the Claude key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: supabase secrets set --project-ref "$PROJECT_REF" ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
+      - name: Deploy coach-ai
+        run: supabase functions deploy coach-ai --project-ref "$PROJECT_REF" --no-verify-jwt
